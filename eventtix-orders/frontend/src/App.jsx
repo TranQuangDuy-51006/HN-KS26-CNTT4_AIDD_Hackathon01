@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
-import { createOrder, fetchEvents, fetchHealth, fetchOrders } from "./api/ordersApi";
+import {
+  addTickets,
+  cancelOrder,
+  createOrder,
+  fetchEvents,
+  fetchHealth,
+  fetchOrderDetail,
+  fetchOrders,
+  fetchRevenue,
+  payOrder,
+} from "./api/ordersApi";
 
 const INITIAL_FORM = {
   eventId: "1",
@@ -22,10 +32,17 @@ export default function App() {
   const [orders, setOrders] = useState([]);
   const [paging, setPaging] = useState({ page: 1, totalPages: 0, totalItems: 0 });
   const [form, setForm] = useState(INITIAL_FORM);
-  const [filters, setFilters] = useState({ status: "", page: 1, size: 10 });
+  const [filters, setFilters] = useState({ status: "", ticketType: "", page: 1, size: 10 });
   const [banner, setBanner] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [selectedHistory, setSelectedHistory] = useState(null);
+  const [addCounts, setAddCounts] = useState({});
+  const [discountCodes, setDiscountCodes] = useState({});
+  const [reportRange, setReportRange] = useState({ from: "", to: "" });
+  const [report, setReport] = useState(null);
 
   async function refreshList(nextFilters = filters) {
+    setLoading(true);
     try {
       const [healthData, ordersData] = await Promise.all([fetchHealth(), fetchOrders(nextFilters)]);
       setToday(healthData.today);
@@ -33,6 +50,8 @@ export default function App() {
       setPaging({ page: ordersData.page, totalPages: ordersData.totalPages, totalItems: ordersData.totalItems });
     } catch (err) {
       setBanner({ type: "err", text: err.message });
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -52,6 +71,58 @@ export default function App() {
       await refreshList();
     } catch (err) {
       setBanner({ type: "err", text: err.message });
+    }
+
+    async function handleCancel(id) {
+      if (!window.confirm(`Bạn có chắc muốn huỷ đơn #${id}?`)) return;
+      try {
+        await cancelOrder(id);
+        setBanner({ type: "ok", text: `Đã huỷ đơn #${id}` });
+        await refreshList();
+      } catch (err) {
+        setBanner({ type: "err", text: err.message });
+      }
+    }
+
+    async function handleAdd(id) {
+      const count = Number(addCounts[id]);
+      try {
+        const data = await addTickets(id, count);
+        setBanner({ type: "ok", text: `Đã thêm vé cho đơn #${id}; phí ${money(data.fee)}` });
+        setAddCounts({ ...addCounts, [id]: "" });
+        await refreshList();
+      } catch (err) {
+        setBanner({ type: "err", text: err.message });
+      }
+    }
+
+    async function handleHistory(id) {
+      try {
+        const data = await fetchOrderDetail(id);
+        setSelectedHistory({ orderId: id, history: data.history || [] });
+      } catch (err) {
+        setBanner({ type: "err", text: err.message });
+      }
+    }
+
+    async function handlePay(id) {
+      try {
+        const data = await payOrder(id, discountCodes[id]);
+        setBanner({ type: "ok", text: `Đã thanh toán đơn #${id}; số tiền ${money(data.order.finalAmount)}` });
+        await refreshList();
+      } catch (err) {
+        setBanner({ type: "err", text: err.message });
+      }
+    }
+
+    async function handleReport(event) {
+      event.preventDefault();
+      try {
+        setReport(await fetchRevenue(reportRange.from, reportRange.to));
+        setBanner({ type: "ok", text: "Đã tải báo cáo doanh thu" });
+      } catch (err) {
+        setBanner({ type: "err", text: err.message });
+      }
     }
   }
 
@@ -103,6 +174,11 @@ export default function App() {
               <option key={value} value={value}>{label}</option>
             ))}
           </select>
+          <select value={filters.ticketType} onChange={(e) => changeFilter("ticketType", e.target.value)}>
+            <option value="">Tất cả loại vé</option>
+            <option value="STANDARD">STANDARD</option>
+            <option value="VIP">VIP</option>
+          </select>
           <label>
             Số đơn mỗi trang{" "}
             <select value={filters.size} onChange={(e) => changeFilter("size", Number(e.target.value))}>
@@ -112,10 +188,12 @@ export default function App() {
             </select>
           </label>
         </div>
+        {loading && <div className="loading">Đang tải dữ liệu...</div>}
         <table>
           <thead>
             <tr>
               <th>ID</th><th>Sự kiện</th><th>Ngày</th><th>Khách</th><th>Loại vé</th><th>Số vé</th><th>Tạm tính</th><th>Trạng thái</th>
+              <th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -129,6 +207,34 @@ export default function App() {
                 <td>{order.quantity}</td>
                 <td>{money(order.ticketAmount + order.addedFee)}</td>
                 <td>{STATUS_LABELS[order.status] || order.status}</td>
+                <td className="actions">
+                  {order.status === "PENDING" && (
+                    <>
+                      <button className="secondary" onClick={() => handleCancel(order.id)}>Huỷ</button>
+                      <input
+                        className="tiny-input"
+                        type="number"
+                        min="1"
+                        max="6"
+                        placeholder="Thêm vé"
+                        value={addCounts[order.id] || ""}
+                        onChange={(e) => setAddCounts({ ...addCounts, [order.id]: e.target.value })}
+                      />
+                      <button onClick={() => handleAdd(order.id)}>Thêm</button>
+                      <input
+                        className="tiny-input"
+                        placeholder="Mã TIX10"
+                        value={discountCodes[order.id] || ""}
+                        onChange={(e) => setDiscountCodes({ ...discountCodes, [order.id]: e.target.value })}
+                      />
+                      <button onClick={() => handlePay(order.id)}>Thanh toán</button>
+                    </>
+                  )}
+                  {order.status === "PAID" && order.event?.rescheduled && (
+                    <button className="secondary" onClick={() => handleCancel(order.id)}>Hoàn & huỷ</button>
+                  )}
+                  <button className="secondary" onClick={() => handleHistory(order.id)}>Lịch sử</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -144,6 +250,49 @@ export default function App() {
             Trang sau
           </button>
         </div>
+      </div>
+
+      {selectedHistory && (
+        <div className="card">
+          <h3>Lịch sử thêm vé - đơn #{selectedHistory.orderId}</h3>
+          {selectedHistory.history.length === 0 ? (
+            <p>Chưa có lần thêm vé.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr><th>Ngày</th><th>Số cũ</th><th>Số mới</th><th>Đã thêm</th><th>Phí</th></tr>
+              </thead>
+              <tbody>
+                {selectedHistory.history.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.addedDate}</td>
+                    <td>{item.previousQuantity}</td>
+                    <td>{item.newQuantity}</td>
+                    <td>{item.addedTickets}</td>
+                    <td>{money(item.fee)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      <div className="card">
+        <h3>Báo cáo doanh thu</h3>
+        <form className="filter-row" onSubmit={handleReport}>
+          <label>Từ <input type="date" value={reportRange.from} onChange={(e) => setReportRange({ ...reportRange, from: e.target.value })} /></label>
+          <label>Đến <input type="date" value={reportRange.to} onChange={(e) => setReportRange({ ...reportRange, to: e.target.value })} /></label>
+          <button type="submit">Xem báo cáo</button>
+        </form>
+        {report && (
+          <div className="report-grid">
+            <div><span>Tổng đơn</span><strong>{report.totalOrders}</strong></div>
+            <div><span>Đơn giảm giá</span><strong>{report.discountedOrders}</strong></div>
+            <div><span>Tỷ lệ giảm giá</span><strong>{report.discountRate}%</strong></div>
+            <div><span>Tổng doanh thu</span><strong>{money(report.totalRevenue)}</strong></div>
+          </div>
+        )}
       </div>
     </div>
   );

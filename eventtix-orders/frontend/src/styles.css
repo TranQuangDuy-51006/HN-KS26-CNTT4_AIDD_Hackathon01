@@ -47,3 +47,10 @@ th { background: #f1f5f9; }
 .banner.err { background: #fee2e2; color: #991b1b; }
 .pager { align-items: center; margin-top: 12px; margin-bottom: 0; }
 button:disabled { opacity: 0.5; cursor: default; }
+.actions { display: grid; grid-template-columns: repeat(2, auto); gap: 6px; align-items: center; }
+.actions button { padding: 6px 8px; }
+.tiny-input { width: 92px; padding: 6px 8px; }
+.loading { color: #475569; margin: 8px 0; }
+.report-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.report-grid div { padding: 12px; border: 1px solid #e2e8f0; border-radius: 6px; }
+.report-grid span, .report-grid strong { display: block; }

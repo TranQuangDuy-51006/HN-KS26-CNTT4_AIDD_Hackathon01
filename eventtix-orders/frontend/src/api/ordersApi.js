@@ -14,9 +14,10 @@ export async function fetchEvents() {
   return parseResponse(await fetch("/api/events"));
 }
 
-export async function fetchOrders({ status = "", page = 1, size = 10 } = {}) {
+export async function fetchOrders({ status = "", ticketType = "", page = 1, size = 10 } = {}) {
   const params = new URLSearchParams();
   if (status) params.set("status", status);
+  if (ticketType) params.set("ticketType", ticketType);
   params.set("page", String(page));
   params.set("size", String(size));
   return parseResponse(await fetch(`/api/orders?${params.toString()}`));
@@ -30,4 +31,33 @@ export async function createOrder(payload) {
       body: JSON.stringify(payload),
     })
   );
+}
+
+export async function cancelOrder(id) {
+  return parseResponse(await fetch(`/api/orders/${id}/cancel`, { method: "POST" }));
+}
+
+export async function addTickets(id, addedTickets) {
+  return parseResponse(await fetch(`/api/orders/${id}/add-tickets`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ addedTickets }),
+  }));
+}
+
+export async function fetchOrderDetail(id) {
+  return parseResponse(await fetch(`/api/orders/${id}`));
+}
+
+export async function payOrder(id, discountCode) {
+  return parseResponse(await fetch(`/api/orders/${id}/pay`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ discountCode: discountCode || null }),
+  }));
+}
+
+export async function fetchRevenue(from, to) {
+  const params = new URLSearchParams({ from, to });
+  return parseResponse(await fetch(`/api/reports/revenue?${params.toString()}`));
 }
