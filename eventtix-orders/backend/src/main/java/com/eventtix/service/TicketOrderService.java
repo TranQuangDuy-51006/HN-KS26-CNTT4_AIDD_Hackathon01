@@ -1,6 +1,7 @@
 package com.eventtix.service;
 
 import com.eventtix.dto.CreateOrderRequest;
+import com.eventtix.dto.PayOrderRequest;
 import com.eventtix.exception.ApiException;
 import com.eventtix.model.Event;
 import com.eventtix.model.OrderStatus;
@@ -11,7 +12,9 @@ import com.eventtix.repository.EventRepository;
 import com.eventtix.repository.TicketAdditionRepository;
 import com.eventtix.repository.TicketOrderRepository;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.sql.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -253,5 +256,85 @@ public class TicketOrderService {
         "order", saved,
         "fee", fee,
         "history", additionRepository.findByOrderIdOrderByIdAsc(orderId));
+  }
+
+  @Transactional
+  public TicketOrder payOrder(Long orderId, PayOrderRequest request) {
+    TicketOrder order = findOrder(orderId);
+    if (order.getStatus() == OrderStatus.PAID
+        || order.getStatus() == OrderStatus.CANCELLED) {
+      throw new ApiException(HttpStatus.CONFLICT,
+          "Only PENDING orders can be paid");
+    }
+    if (order.getStatus() != OrderStatus.PENDING) {
+      throw new ApiException(HttpStatus.CONFLICT,
+          "Only PENDING orders can be paid");
+    }
+    if (order.getEvent().getEventDate().isBefore(getToday())) {
+      throw new ApiException(HttpStatus.CONFLICT,
+          "The event is already over");
+    }
+
+    String code = request == null || request.getDiscountCode() == null
+        ? null
+        : request.getDiscountCode().trim();
+    int subtotal = order.getTicketAmount() + order.getAddedFee();
+    int discount = 0;
+
+    if (code != null && !code.isEmpty()) {
+      if (!"TIX10".equals(code)) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid discount code");
+      }
+      if (order.getQuantity() < 2) {
+        throw new ApiException(HttpStatus.BAD_REQUEST,
+            "TIX10 requires at least 2 tickets");
+      }
+      discount = Math.min(subtotal * 10 / 100, 150000);
+    }
+
+    order.setDiscountCode(code == null || code.isEmpty() ? null : code);
+    order.setDiscount(discount);
+    order.setFinalAmount(subtotal - discount);
+    order.setPaidDate(getToday());
+    order.setStatus(OrderStatus.PAID);
+    return orderRepository.save(order);
+  }
+
+  public Map<String, Object> revenueReport(String rawFrom, String rawTo) {
+    if (rawFrom == null || rawTo == null || rawFrom.isBlank() || rawTo.isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST,
+          "from and to are required");
+    }
+
+    LocalDate from;
+    LocalDate to;
+    try {
+      from = LocalDate.parse(rawFrom);
+      to = LocalDate.parse(rawTo);
+    } catch (DateTimeParseException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST,
+          "Invalid date parameter");
+    }
+    if (from.isAfter(to)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST,
+          "from must not be after to");
+    }
+
+    Object[] row = orderRepository.summarizePaidOrders(
+        Date.valueOf(from), Date.valueOf(to)).stream().findFirst()
+        .orElse(new Object[] {0L, 0L, 0L});
+    long totalOrders = ((Number) row[0]).longValue();
+    long discountedOrders = ((Number) row[1]).longValue();
+    long totalRevenue = ((Number) row[2]).longValue();
+    long discountRate = totalOrders == 0
+        ? 0
+        : Math.round((double) discountedOrders * 100 / totalOrders);
+
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("totalOrders", totalOrders);
+    result.put("discountedOrders", discountedOrders);
+    result.put("discountRate", discountRate);
+    result.put("totalRevenue", totalRevenue);
+    return result;
   }
 }
