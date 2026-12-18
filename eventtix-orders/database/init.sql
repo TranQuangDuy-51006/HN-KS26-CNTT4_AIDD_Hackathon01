@@ -34,6 +34,17 @@ CREATE TABLE ticket_orders (
   CONSTRAINT fk_orders_event FOREIGN KEY (event_id) REFERENCES events(id)
 );
 
+CREATE TABLE ticket_additions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  previous_quantity INT NOT NULL,
+  new_quantity INT NOT NULL,
+  added_tickets INT NOT NULL,
+  fee INT NOT NULL,
+  added_date DATE NOT NULL,
+  CONSTRAINT fk_additions_order FOREIGN KEY (order_id) REFERENCES ticket_orders(id)
+);
+
 -- Default system date (EVENTTIX_TODAY): 2026-12-19
 
 INSERT INTO events (id, name, event_date, start_time, standard_price, vip_price, standard_capacity, vip_capacity, rescheduled) VALUES

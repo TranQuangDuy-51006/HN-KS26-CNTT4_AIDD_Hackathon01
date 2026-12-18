@@ -1,5 +1,6 @@
 package com.eventtix.controller;
 
+import com.eventtix.dto.AddTicketsRequest;
 import com.eventtix.dto.CreateOrderRequest;
 import com.eventtix.model.TicketOrder;
 import com.eventtix.service.TicketOrderService;
@@ -40,5 +41,13 @@ public class TicketOrderController {
   @PostMapping("/{id}/cancel")
   public Map<String, TicketOrder> cancelOrder(@PathVariable Long id) {
     return Map.of("order", orderService.cancelOrder(id));
+  }
+
+  @PostMapping("/{id}/add-tickets")
+  public Map<String, Object> addTickets(
+      @PathVariable Long id,
+      @RequestBody(required = false) AddTicketsRequest request) {
+    Integer addedTickets = request == null ? null : request.getAddedTickets();
+    return orderService.addTickets(id, addedTickets);
   }
 }
